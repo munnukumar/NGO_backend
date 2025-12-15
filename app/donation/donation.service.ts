@@ -5,58 +5,80 @@ import UserModel from "../user/user.schema";
 import mongoose from "mongoose";
 
 class DonationService {
- static async subscribe(userId: string, planId: string, paymentAccountId?: string) {
-  const plan = await PlanService.getById(planId);
-  if (!plan || !plan.isActive) throw new Error("Plan not found or inactive");
+  // ===================================
+  // Subscribe a user to a plan
+  // ===================================
+  static async subscribe(userId: string, planId: string, amountCents: number) {
+    const plan = await PlanService.getById(planId);
+    if (!plan || !plan.isActive) throw new Error("Plan not found or inactive");
 
-  const user = await UserModel.findById(userId);
-  if (!user) throw new Error("User not found");
+    const user = await UserModel.findById(userId);
+    if (!user) throw new Error("User not found");
 
-  // pick account
-  const account =
-    user.paymentAccounts.id(paymentAccountId) ||
-    user.paymentAccounts.find((a: any) => a.isDefault) ||
-    user.paymentAccounts[0];
-  if (!account) throw new Error("No payment account");
-
-  // create donation
-  const donation = await DonationModel.create({
-    user: userId,
-    plan: planId,
-    amountCents: plan.amountCents,
-    nextChargeAt: new Date(), // charge now
-    paymentAccount: account?._id
-  });
-
-  // immediate charge
-  const result = await PaymentService.chargeAccount(user, account, plan.amountCents);
-  if (result.success) {
-    donation.lastChargedAt = new Date();
-    donation.nextChargeAt = PaymentService.calculateNextChargeDate(plan.interval, donation.lastChargedAt);
-
-    // update plan raisedCents
-    plan.raisedCents += plan.amountCents;
-
-    // ✅ Auto-close if goal reached or exceeded
-    if (plan.goalCents > 0 && plan.raisedCents >= plan.goalCents) {
-      plan.isActive = false;
+    // Pick default payment account if exists
+    const account =
+      user.paymentAccounts.find((a) => a.isDefault) || user.paymentAccounts[0];
+    let session;
+    // First-time donation: no attached PaymentMethod
+    if (!account || !account.stripePaymentMethodId) {
+      console.log("No attached PaymentMethod. Creating Checkout Session...");
+      session = await PaymentService.createCheckoutSession(
+        user._id.toString(),
+        plan._id.toString(),
+        plan.amountCents
+      );
+      return {
+        checkoutSession: session,
+        message: "Redirect user to Stripe Checkout to complete donation.",
+        
+      };
     }
 
-    await plan.save();
-    await donation.save();
-  } else {
-    donation.status = "FAILED";
-    await donation.save();
-    throw new Error("Initial payment failed: " + result.message);
+    // console.log("dfiohwiuerhgtinfl++++++++++");
+
+    // if (session) {
+    //   console.log("confirrrrrrrrrrrrrrr");
+    // }
+
+    // // Charge user using saved PaymentMethod
+    // const result = await PaymentService.chargeAccount(
+    //   user._id.toString(),
+    //   account._id!.toString(),
+    //   plan.amountCents
+    // );
+
+    // console.log("resultssssssss : ", result);
+
+    // if (!result.success)
+    //   throw new Error("Initial payment failed: " + result.message);
+
+    // // Create donation record after successful payment
+    // const donation = await DonationModel.create({
+    //   user: user._id,
+    //   plan: plan._id,
+    //   amountCents: plan.amountCents,
+    //   lastChargedAt: new Date(),
+    //   nextChargeAt: PaymentService.calculateNextChargeDate(
+    //     plan.interval,
+    //     new Date()
+    //   ),
+    //   paymentAccount: account._id,
+    //   status: "SUCCESS",
+    // });
+
+    // plan.raisedCents += plan.amountCents;
+    // if (plan.goalCents > 0 && plan.raisedCents >= plan.goalCents)
+    //   plan.isActive = false;
+    // await plan.save();
+
+    // return donation;
   }
 
-  return donation;
-}
-
-
- static async listForUser(userId: string, isAdmin = false) {
+  // ===================================
+  // Other methods unchanged
+  // ===================================
+  static async listForUser(userId: string, isAdmin = false) {
     if (isAdmin) {
-      // Admin: get all users and their donations
       return DonationModel.aggregate([
         {
           $lookup: {
@@ -91,45 +113,40 @@ class DonationService {
             },
           },
         },
-        {
-          $sort: { totalDonation: -1 }, // optional: sort by total donation
-        },
+        { $sort: { totalDonation: -1 } },
       ]);
-    } else {
-      // Non-admin: get only this user's donations
-      return DonationModel.aggregate([
-        { $match: { user: new mongoose.Types.ObjectId(userId) } },
-        {
-          $lookup: {
-            from: "plans",
-            localField: "plan",
-            foreignField: "_id",
-            as: "planInfo",
-          },
+    }
+
+    return DonationModel.aggregate([
+      { $match: { user: new mongoose.Types.ObjectId(userId) } },
+      {
+        $lookup: {
+          from: "plans",
+          localField: "plan",
+          foreignField: "_id",
+          as: "planInfo",
         },
-        { $unwind: "$planInfo" },
-        {
-          $group: {
-            _id: "$user",
-            totalDonation: { $sum: "$amountCents" },
-            donations: {
-              $push: {
-                plan: "$planInfo.name",
-                amount: "$amountCents",
-                status: "$status",
-              },
+      },
+      { $unwind: "$planInfo" },
+      {
+        $group: {
+          _id: "$user",
+          totalDonation: { $sum: "$amountCents" },
+          donations: {
+            $push: {
+              plan: "$planInfo.name",
+              amount: "$amountCents",
+              status: "$status",
             },
           },
         },
-      ]);
-    }
+      },
+    ]);
   }
 
-
   static async getDonationsByUserId(userId: string) {
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
+    if (!mongoose.Types.ObjectId.isValid(userId))
       throw new Error("Invalid user ID");
-    }
 
     const donations = await DonationModel.aggregate([
       { $match: { user: new mongoose.Types.ObjectId(userId) } },
@@ -168,9 +185,8 @@ class DonationService {
       },
     ]);
 
-    return donations[0] || null; // return single user object or null if no donations
+    return donations[0] || null;
   }
-
 }
 
 export default DonationService;

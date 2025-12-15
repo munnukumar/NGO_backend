@@ -1,9 +1,8 @@
-// app/user/user.service.ts
-
 import UserModel from "./user.schema";
 import { IPaymentAccount, IUser } from "./user.dto";
 import { ProjectionFields } from "mongoose";
 import bcrypt from "bcryptjs";
+import { stripe } from "../config/stripe.config";
 
 // -----------------------------------------------------
 // Fetch User By ID
@@ -22,35 +21,41 @@ export const addPaymentAccount = async (
   const user = await UserModel.findById(userId);
   if (!user) throw new Error("User not found");
 
-  // If new account is default → reset all others
-  if (account.isDefault) {
-    user.paymentAccounts.forEach((a) => {
-      (a as any).isDefault = false;
+  // Ensure Stripe customer exists
+  if (!user.stripeCustomerId) {
+    const customer = await stripe.customers.create({
+      name: user.name,
+      email: user.email,
     });
+    user.stripeCustomerId = customer.id;
+  }
+
+  // Handle default flag
+  if (account.isDefault) {
+    user.paymentAccounts.forEach(a => (a.isDefault = false));
   }
 
   user.paymentAccounts.push(account);
-
   await user.save();
+
   return user.paymentAccounts;
 };
 
+
 // -----------------------------------------------------
-// Get User by Email (with projection)
+// Get User by Email (with optional projection)
 // -----------------------------------------------------
 export const getUserByEmail = async (
   email: string,
-     projection: ProjectionFields<IUser> = {}
+  projection: ProjectionFields<IUser> = {}
 ) => {
-  return await UserModel.findOne({ email }, projection).lean();
+  return UserModel.findOne({ email }, projection).lean();
 };
-
 
 // -----------------------------------------------------
 // Update Logged-In User (Self Update)
 // -----------------------------------------------------
 export const updateUser = async (id: string, data: Partial<IUser>) => {
-  // If password exists → hash manually (pre-save does NOT run on findByIdAndUpdate)
   if (data.password) {
     const salt = await bcrypt.genSalt(10);
     data.password = await bcrypt.hash(data.password, salt);
@@ -61,4 +66,3 @@ export const updateUser = async (id: string, data: Partial<IUser>) => {
     select: "-password -refreshToken",
   });
 };
-

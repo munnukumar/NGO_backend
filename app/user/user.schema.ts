@@ -4,16 +4,18 @@ const PaymentAccountSchema = new mongoose.Schema({
   type: { type: String, enum: ["CARD", "BANK"], default: "CARD" },
   provider: String,
   masked: String,
-  metadata: mongoose.Schema.Types.Mixed, // do not store full PAN - token only
+  metadata: mongoose.Schema.Types.Mixed, // only tokenized data
+  stripePaymentMethodId: String,
   isDefault: { type: Boolean, default: true }
 }, { _id: true });
 
 const UserSchema = new mongoose.Schema({
-  name: String,
-  email: { type: String, unique: true },
-  password: String,
+  name: { type: String, required: true },
+  email: { type: String, unique: true, required: true },
+  password: { type: String, required: true },
   role: { type: String, enum: ["USER", "ADMIN"], default: "USER" },
   is2FAEnabled: { type: Boolean, default: false },
+  stripeCustomerId: String,
   paymentAccounts: [PaymentAccountSchema]
 }, { timestamps: true });
 

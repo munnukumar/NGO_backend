@@ -5,24 +5,12 @@ import * as DonationController from "./donation.controller";
 const router = Router();
 
 // Subscribe to a Plan
-router.post(
-  "/:id/subscribe",
-  passport.authenticate("jwt", { session: false }),
-  DonationController.subscribeToPlan
-); // id => plan id
+router.post("/:id/subscribe", passport.authenticate("jwt", { session: false }), DonationController.subscribeToPlan);
 
-// List donations for the logged-in user or all users (admin)
-router.get(
-  "/",
-  passport.authenticate("jwt", { session: false }),
-  DonationController.listDonations
-);
+// List donations (user/admin)
+router.get("/", passport.authenticate("jwt", { session: false }), DonationController.listDonations);
 
-// Fetch donations for a specific user (ADMIN only)
-router.get(
-  "/user",
-  passport.authenticate("jwt", { session: false }),
-  DonationController.getDonationsByUserId
-);
+// Get donations by user (admin)
+router.get("/user", passport.authenticate("jwt", { session: false }), DonationController.getDonationsByUserId);
 
 export default router;

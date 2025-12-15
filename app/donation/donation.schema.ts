@@ -7,6 +7,12 @@ const DonationSchema = new mongoose.Schema({
   nextChargeAt: { type: Date },
   status: { type: String, enum: ["ACTIVE","CANCELED","COMPLETED","FAILED"], default: "ACTIVE" },
   lastChargedAt: Date,
+  stripeSessionId: {
+  type: String,
+  unique: true,
+  index: true,
+},
+
   paymentAccount: { type: mongoose.Schema.Types.ObjectId } // reference to user's payment account id in embedded array
 }, { timestamps: true });
 

@@ -1,29 +1,87 @@
 import cron from "node-cron";
 import DonationModel from "../donation/donation.schema";
 import PaymentService from "../payment/payment.service";
+import PlanModel from "../plan/plain.schema";
 import { logger } from "../common/helper/logger.helper";
 
-/**
- * This file registers the cron tasks.
- * We run every minute for demo. In production change to appropriate schedule.
- */
 export const runRecurringBillingCron = () => {
-  // every minute: check donations with nextChargeAt <= now and ACTIVE
+  /**
+   * Recurring charge cron
+   * Runs EVERY minute. Finds:
+   * - ACTIVE donations
+   * - nextChargeAt <= NOW
+   * - plan.autoRenew = true (otherwise skip)
+   * - plan.isActive = true (plan still open)
+   */
   cron.schedule("* * * * *", async () => {
-    logger.info("Running recurring billing scan");
-    const dueDonations = await DonationModel.find({
-      status: "ACTIVE",
-      nextChargeAt: { $lte: new Date() }
-    }).limit(50);
-    for (const donation of dueDonations) {
-      await PaymentService.processDonationCharge(donation);
+    try {
+      logger.info("🔁 Cron: Running recurring donation billing scan...");
+
+      const now = new Date();
+
+      // Fetch eligible donations
+      const dueDonations = await DonationModel.find({
+        status: "ACTIVE",
+        nextChargeAt: { $lte: now }
+      })
+        .populate("plan")
+        .populate("user")
+        .limit(50);
+
+      for (const donation of dueDonations) {
+        const plan: any = donation.plan;
+
+        // If plan is inactive skip (cannot charge anymore)
+        if (!plan?.isActive) {
+          logger.warn(`⚠️ Plan is inactive. Skipping donation: ${donation._id}`);
+          continue;
+        }
+
+        // ONE-TIME donations should NOT run in cron
+        if (plan.interval === "ONE_TIME") {
+          logger.info(`⛔ ONE_TIME donation skipped: ${donation._id}`);
+          continue;
+        }
+
+        // If plan auto-renew disabled
+        if (!plan.autoRenew) {
+          logger.info(`⛔ autoRenew disabled for plan. Marking donation COMPLETE.`);
+          donation.status = "COMPLETED";
+          await donation.save();
+          continue;
+        }
+
+        // PROCESS PAYMENT
+        // await PaymentService.processDonationCharge(donation);
+      }
+    } catch (err: any) {
+      logger.error("❌ Cron error in recurring billing", err.message);
     }
   });
 
-  // every 5 minutes: close plans whose goal reached (safety)
+  /**
+   * Plan close safety cron
+   * Every 5 minutes check if any plan should be closed.
+   * (incrementRaised() usually handles this, but this is a fallback)
+   */
   cron.schedule("*/5 * * * *", async () => {
-    logger.info("Running plan close scan");
-    // handled during incrementRaised, but double-check:
-    // (could set isActive false if raised >= goal)
+    try {
+      logger.info("🔍 Cron: Running plan goal auto-close check...");
+
+      const plans = await PlanModel.find({
+        isActive: true,
+        goalCents: { $gt: 0 }
+      });
+
+      for (const plan of plans) {
+        if (plan.raisedCents >= plan.goalCents) {
+          plan.isActive = false;
+          await plan.save();
+          logger.info(`🏁 Plan auto-closed: ${plan.title}`);
+        }
+      }
+    } catch (err: any) {
+      logger.error("❌ Cron error in plan close scan", err.message);
+    }
   });
 };

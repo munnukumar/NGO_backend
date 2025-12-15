@@ -1,5 +1,3 @@
-// app/user/user.dto.ts
-
 export enum PaymentAccountType {
   CARD = "CARD",
   BANK = "BANK",
@@ -11,6 +9,7 @@ export interface IPaymentAccount {
   provider?: string;
   masked?: string;                    // only masked/tokenized PAN
   metadata?: Record<string, any>;     // token only, no real PAN
+  stripePaymentMethodId?: string;     // Stripe PM ID
   isDefault: boolean;
 }
 
@@ -26,6 +25,7 @@ export interface IUser {
   password: string;
   role: UserRole;
   is2FAEnabled: boolean;
+  stripeCustomerId?: string;
   paymentAccounts: IPaymentAccount[];
   createdAt: Date;
   updatedAt: Date;
@@ -35,7 +35,7 @@ export interface IUserCreateDTO {
   name: string;
   email: string;
   password: string;
-  role?: UserRole;                      // optional, default USER
+  role?: UserRole;
   is2FAEnabled?: boolean;
   paymentAccounts?: IPaymentAccount[];
 }

@@ -15,6 +15,7 @@ import cron from "node-cron";
 import { runRecurringBillingCron } from "./app/cron/recurring-billing.cron";
 import { connectDB } from "./app/common/services/database.service";
 import { redisClient } from "./app/common/services/redis.service";
+import webhookRoute from "./app/webhook/stripe.route"
 
 
 const PORT = process.env.PORT || 4000;
@@ -27,6 +28,10 @@ app.use(cors({
   origin: 'http://localhost:5173', // frontend origin
   credentials: true,               // allow cookies
 }));
+
+
+app.use("/api/webhook", webhookRoute);
+
 
 app.use(express.json());
 app.use(morgan("combined"));
